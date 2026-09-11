@@ -18,6 +18,7 @@ const ActivityDashboard = () => {
   const [logs, setLogs] = useState([]);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [selectedScreenshot, setSelectedScreenshot] = useState(null);
+  const [selectedLogs, setSelectedLogs] = useState([]);
  
 const deleteLog = async (logId) => {
   if (!logId) {
@@ -88,6 +89,12 @@ const deleteLog = async (logId) => {
       )
     );
 
+    setSelectedLogs((currentSelected) =>
+      currentSelected.filter(
+        (id) => String(id) !== String(logId)
+      )
+    );
+
     // Close screenshot viewer if necessary
     if (
       selectedScreenshot &&
@@ -131,6 +138,84 @@ const deleteLog = async (logId) => {
       console.error("Fetch failed:", err);
     } finally {
       setTimeout(() => setIsRefreshing(false), 600);
+    }
+  };
+
+  const toggleLogSelection = (logId) => {
+    setSelectedLogs((current) => {
+      if (current.includes(logId)) {
+        return current.filter((id) => id !== logId);
+      }
+
+      return [...current, logId];
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedLogs.length === logs.length) {
+      setSelectedLogs([]);
+      return;
+    }
+
+    setSelectedLogs(logs.map((log) => String(log._id)));
+  };
+
+  const deleteSelectedLogs = async () => {
+    if (selectedLogs.length === 0) {
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Delete ${selectedLogs.length} selected ${
+        selectedLogs.length === 1 ? "activity" : "activities"
+      } and their screenshots?\n\nThis cannot be undone.`
+    );
+
+    if (!confirmed) {
+      return;
+    }
+
+    try {
+      const response = await fetch(`${API_URL}/api/logs`, {
+        method: "DELETE",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ ids: selectedLogs }),
+      });
+
+      const responseText = await response.text();
+      let result = {};
+
+      try {
+        result = responseText ? JSON.parse(responseText) : {};
+      } catch {
+        result = { error: responseText };
+      }
+
+      if (!response.ok) {
+        throw new Error(
+          result.error || `Server returned HTTP ${response.status}`
+        );
+      }
+
+      setLogs((currentLogs) =>
+        currentLogs.filter(
+          (log) => !selectedLogs.includes(String(log._id))
+        )
+      );
+
+      if (
+        selectedScreenshot &&
+        selectedLogs.includes(String(selectedScreenshot.logId))
+      ) {
+        setSelectedScreenshot(null);
+      }
+
+      setSelectedLogs([]);
+    } catch (err) {
+      console.error("Batch delete failed:", err);
+      alert(`Delete failed: ${err.message || "Unknown error"}`);
     }
   };
 
@@ -290,6 +375,49 @@ const deleteLog = async (logId) => {
             Section Header
         -------------------------------------------------- */}
 
+        {logs.length > 0 && (
+          <div className="mb-4 bg-white border border-slate-200 rounded-2xl p-3 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <label className="flex items-center gap-3 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={
+                    logs.length > 0 &&
+                    selectedLogs.length === logs.length
+                  }
+                  onChange={toggleSelectAll}
+                  className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                />
+
+                <div>
+                  <p className="text-sm font-semibold text-slate-700">
+                    Select all
+                  </p>
+
+                  <p className="text-[11px] text-slate-400">
+                    {selectedLogs.length} of {logs.length} selected
+                  </p>
+                </div>
+              </label>
+
+              <button
+                onClick={deleteSelectedLogs}
+                disabled={selectedLogs.length === 0}
+                className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all bg-red-600 text-white hover:bg-red-700 disabled:bg-slate-100 disabled:text-slate-300 disabled:cursor-not-allowed"
+              >
+                <Trash2 size={15} />
+                Delete Selected
+
+                {selectedLogs.length > 0 && (
+                  <span className="bg-white/20 px-1.5 py-0.5 rounded-md text-xs">
+                    {selectedLogs.length}
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="flex items-center justify-between mb-4 px-1">
 
           <h2 className="text-sm font-bold text-slate-500 uppercase tracking-widest">
@@ -328,8 +456,28 @@ const deleteLog = async (logId) => {
             return (
               <div
                 key={log._id || index}
-                className="group relative bg-white border border-slate-200 rounded-2xl overflow-hidden transition-all hover:border-indigo-300 hover:shadow-xl hover:shadow-indigo-500/5"
+                className={`group relative bg-white border rounded-2xl overflow-hidden transition-all hover:shadow-xl hover:shadow-indigo-500/5 ${
+                  selectedLogs.includes(String(log._id))
+                    ? "border-indigo-400 ring-2 ring-indigo-100"
+                    : "border-slate-200 hover:border-indigo-300"
+                }`}
               >
+
+                <div className="absolute top-4 left-4 z-20">
+                  <label
+                    className="flex items-center justify-center w-8 h-8 rounded-lg bg-white/90 backdrop-blur-sm shadow-sm border border-slate-200 cursor-pointer hover:border-indigo-400 transition"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selectedLogs.includes(String(log._id))}
+                      onChange={() =>
+                        toggleLogSelection(String(log._id))
+                      }
+                      className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                  </label>
+                </div>
 
                 {/* Screenshot */}
 
