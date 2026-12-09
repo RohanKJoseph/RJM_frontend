@@ -4,6 +4,7 @@ import {
   Camera,
   Clock,
   Image as ImageIcon,
+  ImageOff,
   Maximize2,
   Monitor,
   RefreshCcw,
@@ -30,6 +31,7 @@ const FeedView = () => {
   const [selectedScreenshot, setSelectedScreenshot] = useState(null);
   const [error, setError] = useState(null);
   const [categoryLabels, setCategoryLabels] = useState({});
+  const [systemStatus, setSystemStatus] = useState(null);
 
   useEffect(() => {
     let alive = true;
@@ -56,6 +58,21 @@ const FeedView = () => {
     return () => {
       alive = false;
     };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    const refreshStatus = async () => {
+      try {
+        const result = await get("/api/system-status");
+        if (alive) setSystemStatus(result);
+      } catch {
+        if (alive) setSystemStatus({ online: false, state: "unavailable" });
+      }
+    };
+    refreshStatus();
+    const timer = window.setInterval(refreshStatus, 15000);
+    return () => { alive = false; window.clearInterval(timer); };
   }, []);
 
   const loadPage = async ({ reset }) => {
@@ -136,6 +153,28 @@ const FeedView = () => {
     } catch (err) {
       console.error("Delete failed:", err);
       setError(err.message || "Delete failed");
+    }
+  };
+
+  const removeScreenshot = async (logId) => {
+    if (!logId) return;
+    const confirmed = window.confirm(
+      "Delete only this screenshot? The activity title, timestamp, duration, and reports will be preserved."
+    );
+    if (!confirmed) return;
+    try {
+      await del(`/api/logs/${logId}/screenshot`);
+      setLogs((current) => current.map((log) =>
+        String(log._id) === String(logId)
+          ? { ...log, screenshot_id: null, screenshot_removed: true }
+          : log
+      ));
+      if (selectedScreenshot && String(selectedScreenshot.logId) === String(logId)) {
+        setSelectedScreenshot(null);
+      }
+    } catch (err) {
+      console.error("Screenshot delete failed:", err);
+      setError(err.message || "Screenshot delete failed");
     }
   };
 
@@ -281,13 +320,10 @@ const FeedView = () => {
         </h2>
 
         <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5">
-            <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-green-500" />
-            </span>
-            <span className="text-[11px] font-medium text-slate-400">
-              System Live
+          <div className="flex items-center gap-1.5" title={systemStatus?.lastHeartbeat ? `Last heartbeat: ${new Date(systemStatus.lastHeartbeat).toLocaleString()}` : "Waiting for agent heartbeat"}>
+            <span className={`relative inline-flex h-2 w-2 rounded-full ${systemStatus?.online ? "bg-green-500" : "bg-slate-300"}`} />
+            <span className="text-[11px] font-medium text-slate-500">
+              {systemStatus?.online ? `Monitor ${systemStatus.state === "idle" ? "Idle" : "Online"}` : "Monitor Unavailable"}
             </span>
           </div>
 
@@ -375,13 +411,22 @@ const FeedView = () => {
                     </button>
 
                     <button
+                      onClick={() => removeScreenshot(log._id)}
+                      title="Delete screenshot only; keep activity history"
+                      className="flex items-center gap-1.5 bg-slate-800/80 hover:bg-slate-900 text-white px-3 py-2 rounded-lg transition"
+                    >
+                      <ImageOff size={14} />
+                      <span className="text-[11px] font-semibold">Remove image</span>
+                    </button>
+
+                    <button
                       onClick={() => deleteLog(log._id)}
-                      title="Delete activity"
+                      title="Delete activity and screenshot"
                       className="flex items-center gap-1.5 bg-red-600/90 hover:bg-red-700 text-white px-3 py-2 rounded-lg transition"
                     >
                       <Trash2 size={14} />
                       <span className="text-[11px] font-semibold">
-                        Delete
+                        Delete event
                       </span>
                     </button>
                   </div>
