@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import {
   AlertCircle,
+  ArrowUp,
   Camera,
   Clock,
   Image as ImageIcon,
@@ -32,6 +33,20 @@ const FeedView = () => {
   const [error, setError] = useState(null);
   const [categoryLabels, setCategoryLabels] = useState({});
   const [systemStatus, setSystemStatus] = useState(null);
+  const [showScrollTop, setShowScrollTop] = useState(false);
+
+  useEffect(() => {
+    const updateScrollTopVisibility = () => {
+      setShowScrollTop(window.scrollY > 300);
+    };
+
+    updateScrollTopVisibility();
+    window.addEventListener("scroll", updateScrollTopVisibility, { passive: true });
+
+    return () => {
+      window.removeEventListener("scroll", updateScrollTopVisibility);
+    };
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -178,6 +193,46 @@ const FeedView = () => {
     }
   };
 
+  const selectedScreenshotIds = logs
+    .filter((log) =>
+      selectedLogs.includes(String(log._id)) && log.screenshot_id
+    )
+    .map((log) => String(log._id));
+
+  const removeSelectedScreenshots = async () => {
+    if (selectedScreenshotIds.length === 0) return;
+
+    const confirmed = window.confirm(
+      `Remove ${selectedScreenshotIds.length} selected ${
+        selectedScreenshotIds.length === 1 ? "image" : "images"
+      }? Activity history and report data will be preserved.`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      await del("/api/logs/screenshots", { ids: selectedScreenshotIds });
+      const removedIds = new Set(selectedScreenshotIds);
+      setLogs((current) => current.map((log) =>
+        removedIds.has(String(log._id))
+          ? { ...log, screenshot_id: null, screenshot_removed: true }
+          : log
+      ));
+      setSelectedLogs((current) =>
+        current.filter((id) => !removedIds.has(String(id)))
+      );
+      if (
+        selectedScreenshot &&
+        removedIds.has(String(selectedScreenshot.logId))
+      ) {
+        setSelectedScreenshot(null);
+      }
+    } catch (err) {
+      console.error("Bulk screenshot delete failed:", err);
+      setError(err.message || "Failed to remove selected images");
+    }
+  };
+
   const deleteSelectedLogs = async () => {
     if (selectedLogs.length === 0) return;
 
@@ -297,19 +352,35 @@ const FeedView = () => {
               </div>
             </label>
 
-            <button
-              onClick={deleteSelectedLogs}
-              disabled={selectedLogs.length === 0}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all bg-red-600 text-white hover:bg-red-700 disabled:bg-slate-100 disabled:text-slate-300 disabled:cursor-not-allowed"
-            >
-              <Trash2 size={15} />
-              Delete Selected
-              {selectedLogs.length > 0 && (
-                <span className="bg-white/20 px-1.5 py-0.5 rounded-md text-xs">
-                  {selectedLogs.length}
-                </span>
-              )}
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={removeSelectedScreenshots}
+                disabled={selectedScreenshotIds.length === 0}
+                className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all bg-slate-800 text-white hover:bg-slate-900 disabled:bg-slate-100 disabled:text-slate-300 disabled:cursor-not-allowed"
+              >
+                <ImageOff size={15} />
+                Remove Selected Images
+                {selectedScreenshotIds.length > 0 && (
+                  <span className="bg-white/20 px-1.5 py-0.5 rounded-md text-xs">
+                    {selectedScreenshotIds.length}
+                  </span>
+                )}
+              </button>
+
+              <button
+                onClick={deleteSelectedLogs}
+                disabled={selectedLogs.length === 0}
+                className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all bg-red-600 text-white hover:bg-red-700 disabled:bg-slate-100 disabled:text-slate-300 disabled:cursor-not-allowed"
+              >
+                <Trash2 size={15} />
+                Delete Selected
+                {selectedLogs.length > 0 && (
+                  <span className="bg-white/20 px-1.5 py-0.5 rounded-md text-xs">
+                    {selectedLogs.length}
+                  </span>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -431,13 +502,11 @@ const FeedView = () => {
                     </button>
                   </div>
                 </div>
-              ) : (
+              ) : !log.screenshot_removed ? (
                 <div className="h-28 bg-slate-50 border-b border-slate-100 flex flex-col items-center justify-center text-slate-300">
                   <ImageIcon size={24} />
                   <span className="text-[11px] mt-2 font-medium">
-                    {log.screenshot_removed
-                      ? "Screenshot cleared"
-                      : "Screenshot unavailable"}
+                    Screenshot unavailable
                   </span>
                   {log.screenshot_error && (
                     <span
@@ -448,7 +517,7 @@ const FeedView = () => {
                     </span>
                   )}
                 </div>
-              )}
+              ) : null}
 
               <div className="p-4">
                 <div className="flex items-start gap-4">
@@ -601,6 +670,18 @@ const FeedView = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {showScrollTop && (
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+          aria-label="Scroll to top"
+          title="Scroll to top"
+          className="fixed bottom-6 right-6 z-40 flex h-12 w-12 items-center justify-center rounded-full bg-indigo-600 text-white shadow-lg shadow-indigo-900/20 transition hover:bg-indigo-700 focus:outline-none focus:ring-4 focus:ring-indigo-200"
+        >
+          <ArrowUp size={20} />
+        </button>
       )}
     </>
   );
