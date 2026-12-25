@@ -98,7 +98,10 @@ const FeedView = () => {
     }
 
     try {
-      const params = new URLSearchParams({ limit: PAGE_SIZE });
+      const params = new URLSearchParams({
+        limit: PAGE_SIZE,
+        hideRemoved: "true",
+      });
 
       if (!reset && nextCursor) {
         params.set("before", nextCursor.before);
@@ -106,11 +109,13 @@ const FeedView = () => {
       }
 
       const result = await get(`/api/logs?${params.toString()}`);
-      const page = Array.isArray(result) ? result : result?.data;
+      const rawPage = Array.isArray(result) ? result : result?.data;
 
-      if (!Array.isArray(page)) {
+      if (!Array.isArray(rawPage)) {
         throw new Error("Activity API returned an invalid response");
       }
+
+      const page = rawPage.filter((log) => !log.screenshot_removed);
 
       setLogs((current) => reset ? page : [...current, ...page]);
       setHasMore(Array.isArray(result) ? false : Boolean(result.hasMore));
@@ -174,19 +179,12 @@ const FeedView = () => {
   const removeScreenshot = async (logId) => {
     if (!logId) return;
     const confirmed = window.confirm(
-      "Delete only this screenshot? The activity title, timestamp, duration, and reports will be preserved."
+      "Delete only this screenshot? The activity record and reports will be preserved, and this item will be hidden from the feed."
     );
     if (!confirmed) return;
     try {
       await del(`/api/logs/${logId}/screenshot`);
-      setLogs((current) => current.map((log) =>
-        String(log._id) === String(logId)
-          ? { ...log, screenshot_id: null, screenshot_removed: true }
-          : log
-      ));
-      if (selectedScreenshot && String(selectedScreenshot.logId) === String(logId)) {
-        setSelectedScreenshot(null);
-      }
+      removeLogsLocally([logId]);
     } catch (err) {
       console.error("Screenshot delete failed:", err);
       setError(err.message || "Screenshot delete failed");
@@ -205,28 +203,14 @@ const FeedView = () => {
     const confirmed = window.confirm(
       `Remove ${selectedScreenshotIds.length} selected ${
         selectedScreenshotIds.length === 1 ? "image" : "images"
-      }? Activity history and report data will be preserved.`
+      }? Activity history and report data will be preserved, and these items will be hidden from the feed.`
     );
 
     if (!confirmed) return;
 
     try {
       await del("/api/logs/screenshots", { ids: selectedScreenshotIds });
-      const removedIds = new Set(selectedScreenshotIds);
-      setLogs((current) => current.map((log) =>
-        removedIds.has(String(log._id))
-          ? { ...log, screenshot_id: null, screenshot_removed: true }
-          : log
-      ));
-      setSelectedLogs((current) =>
-        current.filter((id) => !removedIds.has(String(id)))
-      );
-      if (
-        selectedScreenshot &&
-        removedIds.has(String(selectedScreenshot.logId))
-      ) {
-        setSelectedScreenshot(null);
-      }
+      removeLogsLocally(selectedScreenshotIds);
     } catch (err) {
       console.error("Bulk screenshot delete failed:", err);
       setError(err.message || "Failed to remove selected images");
